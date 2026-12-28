@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chukwunedu Build App</title>
+<style>
+  :root { --bg:#eef5f4; --card:#fff; --text:#132a2a; --accent:#0f766e; --on:#fff; }
+  @media (prefers-color-scheme: dark) { :root { color-scheme:dark; --bg:#0e1b1b; --card:#182a2a; --text:#e6f2f1; --accent:#5eead4; --on:#08201d; } }
+  body { margin:0; background:var(--bg); color:var(--text); font:17px/1.5 system-ui, sans-serif; }
+  main { max-width:32rem; margin:auto; padding:1rem; }
+  input, textarea, .post { box-sizing:border-box; width:100%; font:inherit; background:var(--card); color:var(--text); border:1px solid var(--accent); border-radius:10px; padding:.7rem; margin-bottom:.6rem; }
+  button { font:inherit; font-weight:600; background:var(--accent); color:var(--on); border:0; border-radius:8px; padding:.6rem 1.2rem; margin:0 .4rem .6rem 0; }
+  .post { white-space:pre-wrap; overflow-wrap:anywhere; }
+  .post button { display:block; margin:.6rem 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Chukwunedu Build App</h1>
+  <p id="note" role="status"></p>
+
+  <section id="login">
+    <input id="name" aria-label="Your name" placeholder="Your name (for sign-up)">
+    <input id="email" type="email" aria-label="Email" placeholder="Email">
+    <input id="password" type="password" aria-label="Password" placeholder="Password (6 or more characters)">
+    <button id="signup">Sign up</button>
+    <button id="signin">Log in</button>
+  </section>
+
+  <section id="app" hidden>
+    <textarea id="box" rows="3" aria-label="Your post" placeholder="What’s on your mind?"></textarea>
+    <button id="send">Post</button>
+    <button id="refresh">Refresh</button>
+    <button id="signout">Log out</button>
+    <div id="feed"></div>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.js"></script>
+<script>
+  // Connect to your project (the publishable key is safe to show)
+  const db = supabase.createClient(
+    "https://szttelaaigafydadkwza.supabase.co",
+    "sb_publishable_b0DINo1DXjPGBS8JovHYMA_Ht6pwII5"
+  );
+  const $ = (id) => document.getElementById(id);
+  const say = (text) => { $("note").textContent = text; };
+  let me = null;                                 // who is logged in
+
+  async function loadPosts() {
+    const { data, error } = await db.from("posts").select("*")
+      .order("created_at", { ascending: false });
+    if (error) return say(error.message);
+    $("feed").textContent = "";
+    for (const p of data) {
+      const card = document.createElement("div");
+      card.className = "post";
+      const author = document.createElement("strong");
+      author.textContent = p.name;
+      card.append(author, "\n" + p.words);
+      if (me && p.user_id === me.id) {           // only your own posts
+        const del = document.createElement("button");
+        del.textContent = "Delete";
+        del.onclick = async () => {
+          if (del.textContent === "Delete") { del.textContent = "Tap again to delete"; return; }
+          const { error } = await db.from("posts").delete().eq("id", p.id);
+          if (error) return say(error.message);
+          loadPosts();
+        };
+        card.append(del);
+      }
+      $("feed").append(card);
+    }
+  }
+
+  $("signup").onclick = async () => {
+    const name = $("name").value.trim();
+    if (!name) return say("Type your name first.");
+    const { data, error } = await db.auth.signUp({
+      email: $("email").value.trim(),
+      password: $("password").value,
+      options: { data: { name } }
+    });
+    if (error) return say(error.message);
+    say(data.session ? "Welcome!" : "Check your email to confirm your account.");
+  };
+
+  $("signin").onclick = async () => {
+    const { error } = await db.auth.signInWithPassword({
+      email: $("email").value.trim(),
+      password: $("password").value
+    });
+    say(error ? error.message : "");
+  };
+
+  $("signout").onclick = () => db.auth.signOut();
+  $("refresh").onclick = loadPosts;
+
+  $("send").onclick = async () => {
+    const words = $("box").value.trim();
+    if (!words || !me) return;
+    const name = me.user_metadata.name || "Someone";
+    const { error } = await db.from("posts").insert({ name, words });
+    if (error) return say(error.message);
+    $("box").value = "";
+    say("");
+    loadPosts();
+  };
+
+  // Show the login screen or the feed
+  db.auth.onAuthStateChange((event, session) => {
+    me = session ? session.user : null;
+    $("login").hidden = !!me;
+    $("app").hidden = !me;
+    $("feed").textContent = "";
+    if (me) setTimeout(loadPosts, 0);
+  });
+</script>
+</body>
+</html>
